@@ -56,7 +56,7 @@ func (s *Session) closeZLib() {
 		_ = s.zlibPipeReader.Close()
 		_ = s.zlibPipeWriter.Close()
 	}
-	s.zlibJSON = nil
+	s.zlibRest = nil
 	s.zlibPipeReader = nil
 	s.zlibPipeWriter = nil
 	s.zlibReader = nil
@@ -775,10 +775,9 @@ func (s *Session) onEvent(messageType websocket.MessageType, message []byte, isO
 				s.zlibReader = nil
 				return nil, err
 			}
-			s.zlibJSON = json.NewDecoder(s.zlibReader)
 		}
 
-		if err = s.zlibJSON.Decode(&e); err != nil {
+		if e, err = s.readFrame(); err != nil {
 			s.log(LogError, "error decoding websocket message, %s", err)
 			return e, err
 		}
@@ -789,7 +788,9 @@ func (s *Session) onEvent(messageType websocket.MessageType, message []byte, isO
 		}
 	}
 
-	s.log(LogDebug, "Op: %d, Seq: %d, Type: %s, Data: %s\n\n", e.Operation, e.Sequence, e.Type, string(e.RawData))
+	if s.LogLevel >= LogDebug { // the copy of the payload is not free
+		s.log(LogDebug, "Op: %d, Seq: %d, Type: %s, Data: %s\n\n", e.Operation, e.Sequence, e.Type, string(e.RawData))
+	}
 
 	// Ping request.
 	// Must respond with a heartbeat packet within 5 seconds
@@ -876,11 +877,13 @@ func (s *Session) onEvent(messageType websocket.MessageType, message []byte, isO
 
 	// Map event to registered event handlers and pass it along to any registered handlers.
 	if eh, ok := registeredInterfaceProviders[e.Type]; ok {
-		e.Struct = eh.New()
+		if e.Struct == nil { // READY comes decoded, see readFrame
+			e.Struct = eh.New()
 
-		// Attempt to unmarshal our event.
-		if err = json.Unmarshal(e.RawData, e.Struct); err != nil {
-			s.log(LogError, "error unmarshalling %s event, %s", e.Type, err)
+			// Attempt to unmarshal our event.
+			if err = json.Unmarshal(e.RawData, e.Struct); err != nil {
+				s.log(LogError, "error unmarshalling %s event, %s", e.Type, err)
+			}
 		}
 
 		// Send event to any registered event handlers for it's type.
@@ -1165,6 +1168,19 @@ func (s *Session) reconnect() {
 // TODO: Add support for Voice WS/UDP
 func (s *Session) Close() error {
 	return s.CloseWithCode(websocket.StatusNormalClosure)
+}
+
+// Reidentify drops the gateway session and starts a new one, for a fresh READY (e.g. when KeepGuild now keeps a
+// guild it didn't). Events sent in between are not replayed.
+func (s *Session) Reidentify() {
+	s.log(LogInformational, "called")
+	_ = s.CloseWithCode(websocket.StatusServiceRestart)
+	s.Lock()
+	s.resumeGatewayURL = ""
+	s.sessionID = ""
+	atomic.StoreInt64(s.sequence, 0)
+	s.Unlock()
+	s.reconnect()
 }
 
 // CloseWithCode closes a websocket using the provided closeCode and stops all

@@ -141,6 +141,8 @@ func (s *State) GuildAdd(guild *Guild) error {
 		if guild.VoiceStates == nil {
 			guild.VoiceStates = g.VoiceStates
 		}
+		// A guild update alone doesn't bring back the content we skipped.
+		guild.ContentSkipped = guild.ContentSkipped || g.ContentSkipped && guild.Channels == nil
 		*g = *guild
 		return nil
 	}
@@ -1005,11 +1007,15 @@ func (s *State) OnInterface(se *Session, i interface{}) (err error) {
 		return nil
 	}
 
+	if !se.keepsGuild(contentGuildID(i)) {
+		return nil
+	}
+
 	switch t := i.(type) {
 	case *GuildCreate:
-		err = s.GuildAdd(t.Guild)
+		err = s.GuildAdd(se.stateGuild(t.Guild))
 	case *GuildUpdate:
-		err = s.GuildAdd(t.Guild)
+		err = s.GuildAdd(se.stateGuild(t.Guild))
 	case *GuildDelete:
 		var old *Guild
 		old, err = s.Guild(t.ID)
