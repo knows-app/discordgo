@@ -59,6 +59,7 @@ type Ready struct {
 	Notes             map[string]string      `json:"notes"`
 	MergedMembers     [][]*Member            `json:"merged_members"`
 	RequiredAction    RequiredAction         `json:"required_action"`
+	Sessions          json.RawMessage        `json:"sessions"` // the clients connected to the account
 
 	Users []*User `json:"users"`
 }

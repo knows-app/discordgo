@@ -126,6 +126,11 @@ type Session struct {
 
 	EventHandler func(any)
 
+	// KeepGuild tells whether the content of a guild (channels, threads, roles, emojis, stickers, members...) is
+	// kept in State. Without it the state only has the guild's own fields (name, icon...), with ContentSkipped set.
+	// It is called for every guild event, from the gateway's goroutine. When nil, every guild is kept whole.
+	KeepGuild func(guildID string) bool
+
 	// The websocket connection.
 	wsConn *websocket.Conn
 
@@ -135,7 +140,7 @@ type Session struct {
 	wsConnCancel context.CancelFunc
 
 	zlibReader     io.ReadCloser
-	zlibJSON       *json.Decoder
+	zlibRest       []byte // inflated but not decoded yet
 	zlibPipeReader *io.PipeReader
 	zlibPipeWriter *io.PipeWriter
 
@@ -1031,6 +1036,9 @@ type Guild struct {
 	StageInstances []*StageInstance `json:"stage_instances"`
 
 	Properties *Guild `json:"properties,omitempty"`
+
+	// ContentSkipped is set in State when the lists above were left out (see Session.KeepGuild).
+	ContentSkipped bool `json:"-"`
 }
 
 // A GuildPreview holds data related to a specific public Discord Guild, even if the user is not in the guild.
